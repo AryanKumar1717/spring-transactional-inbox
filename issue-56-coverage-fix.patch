@@ -1,0 +1,87 @@
+diff --git a/notification-service/src/test/java/io/github/inbox/notification/web/ProblemUnitTest.java b/notification-service/src/test/java/io/github/inbox/notification/web/ProblemUnitTest.java
+index b883a1f..e2e133c 100644
+--- a/notification-service/src/test/java/io/github/inbox/notification/web/ProblemUnitTest.java
++++ b/notification-service/src/test/java/io/github/inbox/notification/web/ProblemUnitTest.java
+@@ -22,7 +22,7 @@ class ProblemUnitTest {
+ 
+     @Test
+     @DisplayName("UT Problem when a validation problem is serialised should document exactly its keys")
+-    void problem_whenValidationProblemIsSerialised_shouldMatchRecordComponents() {
++    void problem_whenValidationProblemIsSerialised_shouldMatchRecordComponents() throws Exception {
+         // given
+         ProblemDetail problem = CommonProblems.validationFailed(
+                 List.of(new CommonProblems.FieldError("orderId", "orderId must be positive")),
+@@ -32,10 +32,14 @@ class ProblemUnitTest {
+ 
+         // when
+         JsonNode json = mapper.valueToTree(problem);
++        Problem documented = mapper.treeToValue(json, Problem.class);
+ 
+         // then
+         assertThat(keys(json)).isEqualTo(components(Problem.class));
+         assertThat(keys(json.get("errors").get(0))).isEqualTo(components(Problem.ProblemFieldError.class));
++        assertThat(documented.status()).isEqualTo(400);
++        assertThat(documented.errors()).containsExactly(
++                new Problem.ProblemFieldError("orderId", "orderId must be positive"));
+     }
+ 
+     private static Set<String> keys(JsonNode node) {
+diff --git a/notification-service/src/test/java/io/github/inbox/notification/web/OpenApiConfigurationUnitTest.java b/notification-service/src/test/java/io/github/inbox/notification/web/OpenApiConfigurationUnitTest.java
+new file mode 100644
+index 0000000..3a84f44
+--- /dev/null
++++ b/notification-service/src/test/java/io/github/inbox/notification/web/OpenApiConfigurationUnitTest.java
+@@ -0,0 +1,53 @@
++package io.github.inbox.notification.web;
++
++import io.swagger.v3.oas.models.Operation;
++import io.swagger.v3.oas.models.responses.ApiResponse;
++import io.swagger.v3.oas.models.responses.ApiResponses;
++import org.junit.jupiter.api.DisplayName;
++import org.junit.jupiter.api.Test;
++import org.springdoc.core.customizers.OperationCustomizer;
++import org.springframework.http.MediaType;
++
++import static org.assertj.core.api.Assertions.assertThat;
++
++class OpenApiConfigurationUnitTest {
++
++    private final OperationCustomizer customizer = new OpenApiConfiguration().problemResponsesCustomizer();
++
++    @Test
++    @DisplayName("UT problemResponsesCustomizer() when operation has no responses should leave it unchanged")
++    void problemResponsesCustomizer_whenOperationHasNoResponses_shouldLeaveUnchanged() {
++        // given
++        Operation operation = new Operation();
++
++        // when
++        Operation result = customizer.customize(operation, null);
++
++        // then
++        assertThat(result.getResponses()).isNull();
++    }
++
++    @Test
++    @DisplayName("UT problemResponsesCustomizer() when operation has 2xx and 4xx should document only 4xx as Problem")
++    void problemResponsesCustomizer_whenOperationHas2xxAnd4xx_shouldDocumentOnly4xxAsProblem() {
++        // given
++        ApiResponse ok = new ApiResponse().description("OK");
++        ApiResponse badRequest = new ApiResponse().description("Bad Request");
++        Operation operation = new Operation().responses(new ApiResponses()
++                .addApiResponse("200", ok)
++                .addApiResponse("400", badRequest));
++
++        // when
++        customizer.customize(operation, null);
++
++        // then
++        assertThat(ok.getContent()).isNull();
++        assertThat(badRequest.getContent())
++                .containsKey(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
++        assertThat(badRequest.getContent()
++                .get(MediaType.APPLICATION_PROBLEM_JSON_VALUE)
++                .getSchema()
++                .get$ref())
++                .isEqualTo("#/components/schemas/Problem");
++    }
++}

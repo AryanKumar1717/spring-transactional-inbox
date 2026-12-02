@@ -22,7 +22,7 @@ class ProblemUnitTest {
 
     @Test
     @DisplayName("UT Problem when a validation problem is serialised should document exactly its keys")
-    void problem_whenValidationProblemIsSerialised_shouldMatchRecordComponents() {
+    void problem_whenValidationProblemIsSerialised_shouldMatchRecordComponents() throws Exception {
         // given
         ProblemDetail problem = CommonProblems.validationFailed(
                 List.of(new CommonProblems.FieldError("orderId", "orderId must be positive")),
@@ -32,10 +32,14 @@ class ProblemUnitTest {
 
         // when
         JsonNode json = mapper.valueToTree(problem);
+        Problem documented = mapper.treeToValue(json, Problem.class);
 
         // then
         assertThat(keys(json)).isEqualTo(components(Problem.class));
         assertThat(keys(json.get("errors").get(0))).isEqualTo(components(Problem.ProblemFieldError.class));
+        assertThat(documented.status()).isEqualTo(400);
+        assertThat(documented.errors()).containsExactly(
+                new Problem.ProblemFieldError("orderId", "orderId must be positive"));
     }
 
     private static Set<String> keys(JsonNode node) {
